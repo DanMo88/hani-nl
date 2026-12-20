@@ -1,6 +1,6 @@
 /* Hani NL — Dutch A0–A2 for Persian speakers */
 'use strict';
-const VERSION = '2';
+const VERSION = '3';
 const $app = document.getElementById('app');
 const FA = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -185,6 +185,16 @@ function topBar(pct, label) {
   return `<div class="top"><button class="x" aria-label="خروج">✕</button><div class="bar"><i style="width:${pct}%"></i></div><span class="pill">${label}</span>${FLAGS}</div>`;
 }
 function bindQuit() { const x = $app.querySelector('.x'); if (x) x.onclick = quit; }
+// bottom navigation: «قبلی» (secondary) and «بعدی» (primary). Every tap stops audio + timers first.
+function navBar(prevOn) {
+  return '<div class="navbar"><button class="btn ghost nb" id="pv"' + (prevOn ? '' : ' disabled') + '>› قبلی</button><button class="btn nb" id="nx">بعدی ‹</button></div>';
+}
+function bindNav(onPrev, onNext) {
+  const go = fn => () => { run++; stopAudio(); clearTimers(); unlockAudio(); fn(); };
+  const pv = $app.querySelector('#pv'), nx = $app.querySelector('#nx');
+  if (pv && onPrev) pv.onclick = go(onPrev);
+  if (nx) nx.onclick = go(onNext);
+}
 function hl(sentence, word) {
   const bw = bare(word);
   const first = bw.split(' ')[0];
@@ -196,8 +206,8 @@ function hl(sentence, word) {
 const wsize = nl => nl.length > 16 ? 'xsmall' : nl.length > 9 ? 'small' : '';
 
 async function showWord(i) {
-  const my = run, w = L.words[i], N = L.words.length;
-  clearTimers();
+  const my = ++run, w = L.words[i], N = L.words.length;
+  stopAudio(); clearTimers();
   const dots = L.words.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'on' : ''}"></i>`).join('');
   screen(`
     ${topBar(Math.round(i / (N + 2) * 100), 'لغت ' + FA(i + 1) + ' از ' + FA(N))}
@@ -214,8 +224,10 @@ async function showWord(i) {
         <div class="sfa ${w.sfa.length > 40 ? 'small' : ''}">${esc(w.sfa)}</div>
       </div>
     </div>
-    <div class="dots">${dots}</div>`);
+    <div class="dots">${dots}</div>
+    ${navBar(i > 0)}`);
   bindQuit();
+  bindNav(i > 0 ? () => showWord(i - 1) : null, () => { if (i + 1 < N) showWord(i + 1); else startQuiz(); });
   fitCard($app.querySelector('.card'));
   let phase = 'word';
   $app.querySelector('.spk').onclick = () => { play(phase === 'word' ? w.wa : w.sa); };
@@ -229,8 +241,8 @@ async function showWord(i) {
   await pause(350); if (my !== run) return;
   await play(w.sa);
   if (my !== run) return;
-  await pause(1700); if (my !== run) return;
-  if (i + 1 < N) showWord(i + 1); else startQuiz();
+  // no auto-advance: the learner taps «بعدی»
+  $app.querySelector('#nx').classList.add('ready');
 }
 // shrink the card's text until everything fits inside the card (no scrolling, no clipping)
 function fitCard(card) {
@@ -245,7 +257,7 @@ function pause(ms) { return new Promise(r => later(r, ms)); }
 
 /* ---------- quiz: match Dutch <-> Persian ---------- */
 function startQuiz() {
-  const my = run, N = L.words.length;
+  const my = ++run, N = L.words.length;
   stopAudio(); clearTimers();
   document.body.dataset.phase = 'quiz';
   const idx = L.words.map((_, k) => k);
@@ -257,8 +269,10 @@ function startQuiz() {
     ${topBar(Math.round(N / (N + 2) * 100), 'آزمون')}
     <div class="qtitle"><b>هر لغت را به ترجمه‌اش وصل کن</b><span>روی یک لغت هلندی و معنی فارسی آن بزن</span></div>
     <div class="cols"><div class="col" id="dl" style="grid-template-rows:repeat(${N},1fr)">${col(left, 'd')}</div><div class="col" id="pr" style="grid-template-rows:repeat(${N},1fr)">${col(right, 'p')}</div></div>
-    <div class="dots">${L.words.map(() => '<i></i>').join('')}</div>`);
+    <div class="dots">${L.words.map(() => '<i></i>').join('')}</div>
+    ${navBar(true)}`);
   bindQuit();
+  bindNav(() => showWord(N - 1), showText);
   let sel = null, matched = 0, lock = false;
   const opts = [...$app.querySelectorAll('.opt')];
   opts.forEach(b => b.onclick = () => {
@@ -272,7 +286,7 @@ function startQuiz() {
     if (a.dataset.k === b.dataset.k) {
       a.classList.add('ok'); b.classList.add('ok'); matched++; playSfx('correct'); vibrate(30);
       const d = $app.querySelectorAll('.dots i'); if (d[matched - 1]) d[matched - 1].classList.add('on');
-      if (matched === N) { lock = true; later(() => { if (my === run) showText(); }, 1300); }
+      if (matched === N) { lock = true; later(() => { if (my !== run) return; const q = $app.querySelector('.qtitle'); if (q) q.innerHTML = '<b>آفرین! همه درست بود 🎉</b><span>برای متن درس «بعدی» را بزن</span>'; const nx = $app.querySelector('#nx'); if (nx) nx.classList.add('ready'); }, 500); }
     } else {
       lock = true; a.classList.add('bad'); b.classList.add('bad'); playSfx('wrong'); vibrate(80);
       later(() => { a.classList.remove('bad'); b.classList.remove('bad'); lock = false; }, 650);
@@ -282,7 +296,7 @@ function startQuiz() {
 
 /* ---------- end text ---------- */
 async function showText() {
-  const my = run;
+  const my = ++run;
   stopAudio(); clearTimers();
   document.body.dataset.phase = 'text';
   const total = L.text.reduce((a, t) => a + t[0].length, 0);
@@ -295,15 +309,16 @@ async function showText() {
       <button class="spk" aria-label="پخش دوباره">🔊</button>
       <div class="divider"></div>
       <div class="text-fa ${tsize}">${L.text.map(t => `<span class="ln">${esc(t[1])}</span>`).join('')}</div>
-    </div>`);
+    </div>
+    ${navBar(true)}`);
   bindQuit();
+  bindNav(startQuiz, showEnd);
   fitCard($app.querySelector('.card'));
   $app.querySelector('.spk').onclick = () => play(L.ta);
   await pause(400); if (my !== run) return;
   await play(L.ta);
   if (my !== run) return;
-  await pause(1200); if (my !== run) return;
-  showEnd();
+  $app.querySelector('#nx').classList.add('ready');
 }
 
 /* ---------- end ---------- */
@@ -315,7 +330,7 @@ function nextLesson() {
   return null;
 }
 function showEnd() {
-  stopAudio(); clearTimers();
+  run++; stopAudio(); clearTimers();
   document.body.dataset.phase = 'end';
   markDone(curLv, curN);
   const nx = nextLesson();

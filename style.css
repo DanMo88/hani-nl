@@ -141,3 +141,10 @@ button:active{transform:scale(.97)}
 .inst-sec ol{margin:.6dvh 0 0;padding-right:6vw;line-height:1.7;font-size:clamp(14px,2.1dvh,18px)}
 .inst-sec li{margin:.6dvh 0}
 .shareic{vertical-align:middle;color:#007aff}
+
+/* v3: previous / next navigation */
+.navbar{display:flex;gap:3vw;flex:none;direction:rtl}
+.navbar .nb{flex:1;min-height:max(48px,7dvh);width:auto}
+.navbar .nb[disabled]{opacity:.35;pointer-events:none;box-shadow:none}
+.navbar #nx.ready{animation:nxpulse 1.2s ease-in-out 2}
+@keyframes nxpulse{50%{transform:scale(1.04)}}
